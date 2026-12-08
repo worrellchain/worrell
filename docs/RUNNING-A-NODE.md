@@ -123,7 +123,7 @@ make install
 ### Verify the installation (both options)
 
 ```bash
-worrelld version --long | head -5    # should report cosmos_sdk_version: v0.53.6
+worrelld version --long | head -5    # should report cosmos_sdk_version: v0.53.9
 worrelld --help
 ```
 
