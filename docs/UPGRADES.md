@@ -3,9 +3,10 @@
 This guide explains how coordinated software upgrades work on Worrell and gives the
 step-by-step procedure for each upgrade.
 
-| Upgrade | From | Upgrade height | Release |
-|---------|------|----------------|---------|
-| [`v0.1.3`](#upgrade-v013) | `v0.1.2` | `1186000` (estimated 13 October 2026, around 08:00 UTC) | [v0.1.3](https://github.com/worrellchain/worrell/releases/tag/v0.1.3) |
+| Upgrade | Network | From | Upgrade height | Release |
+|---------|---------|------|----------------|---------|
+| [`v0.2.1`](#upgrade-v021) | `worrell-testnet-2` | `v0.2.0` | `534400` (estimated 11 December 2026, around 11:00 UTC) | [v0.2.1](https://github.com/worrellchain/worrell/releases/tag/v0.2.1) |
+| [`v0.1.3`](#upgrade-v013) | `worrell-testnet-1` (closed) | `v0.1.2` | `1186000` (13 October 2026) | [v0.1.3](https://github.com/worrellchain/worrell/releases/tag/v0.1.3) |
 
 > **Stay in the loop.** Upgrade heights and reminders are published on Telegram:
 > [t.me/worrellvalidators](https://t.me/worrellvalidators).
@@ -23,6 +24,133 @@ step-by-step procedure for each upgrade.
 Nothing has to be done at an exact second: the old binary always stops by itself at the
 upgrade height. What matters is replacing the binary **after** the node has stopped, and
 doing it soon so the chain can resume.
+
+---
+
+## Upgrade v0.2.1
+
+| Field | Value |
+|-------|-------|
+| Network | `worrell-testnet-2` |
+| Upgrade name | `v0.2.1` |
+| Upgrade height | **`534400`**, scheduled by governance proposal #4 |
+| Estimated time | Friday 11 December 2026, around 11:00 UTC. The time is an estimate; the height is what counts |
+| Upgrades from | `v0.2.0` |
+| Release | [v0.2.1](https://github.com/worrellchain/worrell/releases/tag/v0.2.1) (commit `e2af4dc8e1c66d21cc5525af34cd8f22b6f63eb6`) |
+| CometBFT | v0.38.21 -> v0.38.27 |
+| Cosmos SDK | v0.53.6 -> v0.53.9 |
+| ibc-go | v10.4.0 (unchanged) |
+| State changes | None |
+
+**What changes.** `v0.2.1` is a security patch. It has no functional changes of its own: it
+updates CometBFT and the Cosmos SDK to the versions that fix two advisories published on
+5 December 2026, [GHSA-xhmq-g59g-c4cv](https://github.com/cometbft/cometbft/security/advisories/GHSA-xhmq-g59g-c4cv)
+(CometBFT, weighted median equality bug in BFT time) and
+[GHSA-m5cv-cwvp-25hg](https://github.com/cosmos/cosmos-sdk/security/advisories/GHSA-m5cv-cwvp-25hg)
+(Cosmos SDK, block censorship via `timeout_height` in CheckTx). Both fixes change consensus
+behaviour, so all validators must switch at the same height. The `v0.2.1` upgrade handler
+runs no migrations and changes no stores; balances, validators, delegations and parameters
+are left untouched. The release binaries are statically linked and built with Go 1.26.10.
+
+### Release checksums (sha256)
+
+| File | sha256 |
+|------|--------|
+| `v0.2.1_linux_amd64.tar.gz` | `3c6102d7c6da9fe7fe6606e66035c55458d5318619bd3994c84b2b208706ce68` |
+| `v0.2.1_linux_arm64.tar.gz` | `d29408f9a20ca43f1e2e315651e01f40ef982edc426ffe7efa310c6aa7e1f46e` |
+| `v0.2.1_darwin_amd64.tar.gz` | `9fbdbcaec75b24a17a580ba6c21a40117dab0ff4c5ed5fd7d7530159604fb841` |
+| `v0.2.1_darwin_arm64.tar.gz` | `5e2dc80461f8d4273004c8cce0787c99142a6db20866ce6de8a75eb56ec9b58b` |
+
+Download the binary **only** from the release page linked above and check it against
+`release_checksum` before placing it. Do not install binaries linked from any other source.
+
+### 1. Before the upgrade height
+
+> ⚠️ **Do not switch to the new binary before the node has stopped at the upgrade height.**
+> A node started with `v0.2.1` before height `534400` refuses to continue with
+> `BINARY UPDATED BEFORE TRIGGER! UPGRADE "v0.2.1" - in binary but not executed on chain`.
+
+Download and verify the binary (example for `linux_amd64`):
+
+```bash
+cd ~
+curl -LO https://github.com/worrellchain/worrell/releases/download/v0.2.1/v0.2.1_linux_amd64.tar.gz
+curl -LO https://github.com/worrellchain/worrell/releases/download/v0.2.1/release_checksum
+sha256sum -c release_checksum --ignore-missing     # must print: v0.2.1_linux_amd64.tar.gz: OK
+mkdir -p ~/worrell-v0.2.1 && tar -xzf v0.2.1_linux_amd64.tar.gz -C ~/worrell-v0.2.1
+~/worrell-v0.2.1/worrelld version --long | grep -E '^(version|commit|cosmos_sdk_version):|cometbft/cometbft@'
+```
+
+The last command must print `version: v0.2.1`, `commit: e2af4dc8e1c66d21cc5525af34cd8f22b6f63eb6`,
+`cosmos_sdk_version: v0.53.9` and `github.com/cometbft/cometbft@v0.38.27`.
+
+### 2. Option A, Cosmovisor
+
+Place the binary before the upgrade height and Cosmovisor switches by itself:
+
+```bash
+export DAEMON_NAME=worrelld
+export DAEMON_HOME=$HOME/.worrell
+cosmovisor add-upgrade v0.2.1 ~/worrell-v0.2.1/worrelld
+ls $DAEMON_HOME/cosmovisor/upgrades/v0.2.1/bin/     # worrelld
+```
+
+Keep `DAEMON_ALLOW_DOWNLOAD_BINARIES=false` and place the binary you verified yourself. At
+the upgrade height Cosmovisor stops the old binary, backs up the data directory unless
+`UNSAFE_SKIP_BACKUP=true`, switches to `upgrades/v0.2.1/bin/worrelld` and restarts the node.
+
+**If the node already stopped at the height before you placed the binary**, run the
+`add-upgrade` command above with the node stopped and then point the `current` link to the
+new version before starting; otherwise Cosmovisor starts the old binary again and exits:
+
+```bash
+ln -sfn upgrades/v0.2.1 $DAEMON_HOME/cosmovisor/current
+```
+
+### 3. Option B, manual upgrade
+
+Wait until the log prints `UPGRADE "v0.2.1" NEEDED at height: 534400` (the process stays up
+but stops signing), stop the node, replace the binary keeping a copy of the old one, and
+start it again:
+
+```bash
+sudo systemctl stop worrelld
+BIN=/home/worrell/go/bin/worrelld          # or ~/bin/worrelld if you installed the prebuilt binary
+cp "$BIN" "$BIN.v0.2.0"
+cp ~/worrell-v0.2.1/worrelld "$BIN"
+"$BIN" version                             # v0.2.1
+sudo systemctl start worrelld
+sudo journalctl -u worrelld -f
+```
+
+The log shows `applying upgrade "v0.2.1" at height: 534400`. The chain resumes once more
+than 2/3 of the voting power runs the new binary.
+
+### 4. Building from source
+
+```bash
+cd worrell
+git fetch --tags
+git checkout v0.2.1
+make install
+worrelld version --long | grep -E '^(version|commit|cosmos_sdk_version):'
+```
+
+Use Go 1.26.10 to match the official binaries.
+
+### 5. After the upgrade
+
+```bash
+worrelld version                                   # v0.2.1
+worrelld query upgrade applied v0.2.1              # prints 534400
+worrelld status 2>&1 | jq '.sync_info.latest_block_height, .sync_info.catching_up'
+worrelld query slashing signing-info $(worrelld comet show-address)
+```
+
+The height must keep increasing and `missed_blocks_counter` must stop growing. A validator
+that upgrades late catches up and signs again; it is jailed for downtime only after missing
+about 9,500 blocks. The troubleshooting table of the `v0.1.3` section below applies with the
+version names changed.
 
 ---
 
